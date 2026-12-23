@@ -90,7 +90,7 @@ body {
   padding: 2px 2px 10px;
 }
 
-.vulkan-name {
+.gpu-chip {
   font-size: 11px;
   color: var(--text-dim);
   background: var(--panel-2);

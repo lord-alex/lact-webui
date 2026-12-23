@@ -144,6 +144,9 @@ export function PowerClocksModal({ gpuId, gpuName, onClose }) {
   }, [pending]);
 
   const power = stats?.power;
+  // Performance level is an AMD (amdgpu) option; Nvidia uses PowerMizer modes.
+  const isAmd = gpuId.startsWith("1002:");
+  const curvesAvailable = gcnLevels(baseTable ?? clocks, "sclk_levels") != null;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -171,20 +174,22 @@ export function PowerClocksModal({ gpuId, gpuName, onClose }) {
               )}
             </section>
 
-            <section className="pc-section">
-              <h3>Performance level</h3>
-              <select
-                value={config.performance_level ?? ""}
-                onChange={(e) => patchConfig(() => ({ performance_level: e.target.value || null }))}
-              >
-                <option value="">(driver default)</option>
-                {PERF_LEVELS.map((l) => (
-                  <option key={l.value} value={l.value}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-            </section>
+            {isAmd && (
+              <section className="pc-section">
+                <h3>Performance level</h3>
+                <select
+                  value={config.performance_level ?? ""}
+                  onChange={(e) => patchConfig(() => ({ performance_level: e.target.value || null }))}
+                >
+                  <option value="">(driver default)</option>
+                  {PERF_LEVELS.map((l) => (
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </section>
+            )}
 
             {ppModes.length > 0 && (
               <section className="pc-section">
@@ -203,31 +208,44 @@ export function PowerClocksModal({ gpuId, gpuName, onClose }) {
               </section>
             )}
 
-            <section className="pc-section">
-              <h3>Core clock / voltage curve (SCLK)</h3>
-              <VfCurveTable
-                levels={gcnLevels(baseTable ?? clocks, "sclk_levels")}
-                range={gcnRange(clocks, "vddc")}
-                clockRange={gcnRange(clocks, "sclk")}
-                overrides={config.gpu_vf_curve ?? {}}
-                onChange={(v) => patchConfig(() => ({ gpu_vf_curve: v }))}
-                clockLabel="MHz"
-                voltageLabel="mV"
-              />
-            </section>
+            {curvesAvailable ? (
+              <>
+                <section className="pc-section">
+                  <h3>Core clock / voltage curve (SCLK)</h3>
+                  <VfCurveTable
+                    levels={gcnLevels(baseTable ?? clocks, "sclk_levels")}
+                    range={gcnRange(clocks, "vddc")}
+                    clockRange={gcnRange(clocks, "sclk")}
+                    overrides={config.gpu_vf_curve ?? {}}
+                    onChange={(v) => patchConfig(() => ({ gpu_vf_curve: v }))}
+                    clockLabel="MHz"
+                    voltageLabel="mV"
+                  />
+                </section>
 
-            <section className="pc-section">
-              <h3>VRAM clock / voltage curve (MCLK)</h3>
-              <VfCurveTable
-                levels={gcnLevels(baseTable ?? clocks, "mclk_levels")}
-                range={gcnRange(clocks, "vddc")}
-                clockRange={gcnRange(clocks, "mclk")}
-                overrides={config.mem_vf_curve ?? {}}
-                onChange={(v) => patchConfig(() => ({ mem_vf_curve: v }))}
-                clockLabel="MHz"
-                voltageLabel="mV"
-              />
-            </section>
+                <section className="pc-section">
+                  <h3>VRAM clock / voltage curve (MCLK)</h3>
+                  <VfCurveTable
+                    levels={gcnLevels(baseTable ?? clocks, "mclk_levels")}
+                    range={gcnRange(clocks, "vddc")}
+                    clockRange={gcnRange(clocks, "mclk")}
+                    overrides={config.mem_vf_curve ?? {}}
+                    onChange={(v) => patchConfig(() => ({ mem_vf_curve: v }))}
+                    clockLabel="MHz"
+                    voltageLabel="mV"
+                  />
+                </section>
+              </>
+            ) : (
+              <section className="pc-section">
+                <h3>Clock / voltage offsets</h3>
+                <div className="muted">
+                  {clocks?.table?.type === "nvidia"
+                    ? "NVIDIA clock offset editing is not available in this UI yet (see TODO)."
+                    : "Clocks table is not available for this GPU."}
+                </div>
+              </section>
+            )}
 
             <div className="modal-footer">
               <button className="btn secondary" onClick={onClose} type="button">

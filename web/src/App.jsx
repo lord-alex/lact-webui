@@ -56,9 +56,16 @@ function hex(n, w = 1) {
 
 function GpuCard({ gpuId, name, vulkanInfo }) {
   const [stats, setStats] = useState(null);
+  const [info, setInfo] = useState(null);
   const [connError, setConnError] = useState(null);
   const [showFanControl, setShowFanControl] = useState(false);
   const [showPowerClocks, setShowPowerClocks] = useState(false);
+
+  useEffect(() => {
+    apiGet(`/api/devices/${encodeURIComponent(gpuId)}/info`)
+      .then(setInfo)
+      .catch(() => {});
+  }, [gpuId]);
 
   // Refs assigned by each TimeChart to receive samples
   const tempRef = useRef(() => {});
@@ -123,6 +130,25 @@ function GpuCard({ gpuId, name, vulkanInfo }) {
       ].join("\n")
     : null;
 
+  const pcieGen = stats?.stats?.active_pcie_link_speed ?? null;
+  const vramLabel = fmtVramSize(info?.vram_size);
+  const hwLabel = [vramLabel, pcieGen && `PCIe ${pcieGen}`].filter(Boolean).join(" · ");
+  const hwTooltip = info
+    ? [
+        info.vram_size != null ? `VRAM: ${fmtVramSize(info.vram_size)} (${info.vram_size} bytes)` : null,
+        info.link_info
+          ? `PCIe current: x${info.link_info.current_width} ${info.link_info.current_speed}`
+          : null,
+        info.link_info
+          ? `PCIe max: x${info.link_info.max_width} ${info.link_info.max_speed}`
+          : null,
+        info.driver ? `Driver: ${info.driver}` : null,
+        info.vbios_version ? `VBIOS: ${info.vbios_version}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : null;
+
   return (
     <section className="gpu-card">
       <div className="gpu-header">
@@ -134,8 +160,13 @@ function GpuCard({ gpuId, name, vulkanInfo }) {
         </button>
         <h2>{name}</h2>
         {vulkanInfo && (
-          <span className="vulkan-name" title={vulkanTooltip}>
+          <span className="gpu-chip" title={vulkanTooltip}>
             GPU{vulkanInfo.deviceIndex}
+          </span>
+        )}
+        {hwLabel && (
+          <span className="gpu-chip" title={hwTooltip}>
+            {hwLabel}
           </span>
         )}
         {connError && <span className="error-badge">{connError}</span>}
@@ -218,4 +249,10 @@ function fmtGiB(vram) {
   const usedMiB = (vram.used ?? 0) / 1024 / 1024;
   const totalMiB = vram.total / 1024 / 1024;
   return `${Math.round(usedMiB)} / ${Math.round(totalMiB)} MiB`;
+}
+
+function fmtVramSize(bytes) {
+  if (bytes == null) return null;
+  const gib = bytes / 1024 / 1024 / 1024;
+  return `${Number.isInteger(gib) ? gib : gib.toFixed(1)} GB`;
 }

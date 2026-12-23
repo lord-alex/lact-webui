@@ -2,7 +2,7 @@
 
 Web interface for the [LACT](https://github.com/ilya-zlobintsev/LACT) GPU control daemon. Monitor GPUs and control fan curves, power limits, clocks and voltages from any browser.
 
-Built for Linux + AMD GPUs (amdgpu). Tested with LACT daemon 0.10.1.
+Built for Linux multi-GPU systems: AMD (amdgpu) and NVIDIA GPUs are supported. Tested with LACT daemon 0.10.2 on a mixed 5-GPU rig (3× AMD Polaris + 2× NVIDIA CMP 50HX).
 
 ## Architecture
 
@@ -74,9 +74,9 @@ Changes hot-reload; no bridge restart needed. For production use, run `npm run b
 
 ## UI
 
-- **Monitor page** — every GPU gets one card: live stat tiles (temperature, fan, GPU/VRAM clocks, VRAM usage, voltage, power, utilization) and four rolling time-series charts (temperatures, clocks & voltage, power, fan & utilization)
-- **Fans button** — fan control modal: enable/disable, static speed or interactive curve editor (drag/add/remove points), temperature sensor select, update interval
-- **Power button** — power limit slider (bounded by hardware min/max), performance level, power profile mode (read from sysfs), core & VRAM voltage/frequency curve editing
+- **Monitor page** — every GPU gets one card: live stat tiles (temperature, fan, GPU/VRAM clocks, VRAM usage, voltage, power, utilization) and four rolling time-series charts (temperatures, clocks & voltage, power, fan & utilization). Header chips show the Vulkan device index (`GPU0…`, matched by PCI address), VRAM size and live PCIe link generation (tooltip: link width/speed current vs max, driver, VBIOS)
+- **Fans button** — fan control modal: current fan state (RPM/PWM), enable/disable, static speed or interactive curve editor (drag/add/remove points), temperature sensor select (from the daemon's reported sensors — e.g. edge/junction/hotspot), update interval
+- **Power button** — power limit slider (bounded by hardware min/max); on AMD also performance level, power profile mode (read from sysfs) and core & VRAM voltage/frequency curve editing. On NVIDIA cards power limit works today; clock offsets/power states are on the TODO list
 
 All configuration changes go through LACT's safety flow: after applying, the settings must be **confirmed within 5 seconds** or the daemon reverts them automatically. The UI shows a confirm dialog with a countdown and Confirm / Revert buttons.
 
@@ -107,10 +107,16 @@ All configuration changes go through LACT's safety flow: after applying, the set
 
 - [ ] Throttling indicators (from `device_clocks_info` / `throttle_info`)
 - [ ] Charts: configurable time windows, CSV export
-- [ ] Power states editor (DPM level enable/disable, AMD)
+- [ ] Power states editor (DPM level enable/disable, AMD; daemon config `power_states`)
+- [ ] AMD iGPU UMA carveout configuration (`uma_carveout`, requires reboot)
 - [ ] RDNA3+ firmware options (acoustic limit/target, zero RPM) — `pmfw_options`
-- [ ] VF curve editor for other table kinds (RDNA od tables, Nvidia, Intel)
-- [ ] Settings profiles management (list, create, activation rules)
+- [ ] VF curve editor for other table kinds (RDNA od tables, Intel)
+- [ ] NVIDIA clock offsets editor (GPU/memory offsets and voltage boost from the `nvidia` clocks table)
+- [ ] NVIDIA clock domain offsets (XBAR/SYS/MSVDD clocks & voltages) — `nvidia_clock_domains`
+- [ ] NVIDIA VF curve editor (`nvidia_gpu_vf_curve`)
+- [ ] NVIDIA PowerMizer mode selector (`active_power_mizer_mode` / `supported_power_mizer_modes`)
+- [ ] NVIDIA fan extras (`auto_threshold` for AutoFanThreshold GPUs, spindown delay, change threshold) and throttle info display
+- [ ] Settings profiles management (list, create, rename, activation rules)
 - [ ] Detach / reattach GPUs
 - [ ] Authentication for the bridge (basic auth or login page)
 - [ ] Docker packaging + systemd unit file

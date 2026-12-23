@@ -6,9 +6,17 @@ const CONFIRM_WINDOW_MS = 4500; // daemon auto-reverts after 5s
 const CURVE_TEMP_MIN = 30;
 const CURVE_TEMP_MAX = 95;
 
+const SENSOR_LABELS = {
+  edge: "Edge",
+  junction: "Junction (hotspot)",
+  hotspot: "Hotspot",
+  mem: "Memory",
+};
+
 export function FanControlModal({ gpuId, gpuName, onClose }) {
   const [config, setConfig] = useState(null);
   const [sensorKeys, setSensorKeys] = useState([]);
+  const [fanStats, setFanStats] = useState(null);
   const [error, setError] = useState(null);
   const [applying, setApplying] = useState(false);
   const [pending, setPending] = useState(false);
@@ -20,14 +28,18 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
     apiGet(`/api/devices/${encodeURIComponent(gpuId)}/config`)
       .then((cfg) => alive && setConfig(cfg ?? defaultGpuConfig()))
       .catch((e) => alive && setError(e.message));
-    // Sensor keys come from sniffing one live stats frame.
-    fetchTempKeys(gpuId).then((keys) => alive && keys && setSensorKeys(keys));
+    // Sensor keys and current fan state come from sniffing one live stats frame.
+    fetchFanSnapshot(gpuId).then((snap) => {
+      if (!alive || !snap) return;
+      setSensorKeys(snap.tempKeys);
+      setFanStats(snap.fan);
+    });
     return () => {
       alive = false;
     };
   }, [gpuId]);
 
-  async function fetchTempKeys(gpuId) {
+  async function fetchFanSnapshot(gpuId) {
     // Sniff one stats frame over WS to discover available temperature sensors.
     return new Promise((resolve) => {
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -42,7 +54,7 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
           if (msg.stats?.temps) {
             clearTimeout(timer);
             ws.close();
-            resolve(Object.keys(msg.stats.temps));
+            resolve({ tempKeys: Object.keys(msg.stats.temps), fan: msg.stats.fan ?? null });
           }
         } catch {
           /* ignore */
@@ -81,7 +93,7 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
           setNote("Settings saved.");
         } else {
           setNote("Settings reverted.");
-          setConfig(await apiGet(`/api/devices/${encodeURIComponent(gpuId)}/config`));
+          setConfig((await apiGet(`/api/devices/${encodeURIComponent(gpuId)}/config`)) ?? defaultGpuConfig());
         }
       } catch (e) {
         setError(e.message);
@@ -121,6 +133,16 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
 
         {error && <div className="error-banner">{error}</div>}
         {note && <div className="note-banner">{note}</div>}
+
+        {fanStats && (
+          <div className="muted" style={{ marginBottom: 10 }}>
+            Current fan: {fanStats.speed_current != null ? `${fanStats.speed_current} RPM` : "—"}
+            {fanStats.pwm_current != null && fanStats.pwm_max
+              ? ` · ${Math.round((fanStats.pwm_current / fanStats.pwm_max) * 100)}% PWM`
+              : ""}
+            {fanStats.pwm_min != null && fanStats.pwm_max ? ` (min ${Math.round((fanStats.pwm_min / fanStats.pwm_max) * 100)}%)` : ""}
+          </div>
+        )}
 
         {pending ? (
           <ConfirmBox countdown={countdown} onConfirm={() => handleConfirm("confirm")} onRevert={() => handleConfirm("revert")} />
@@ -195,9 +217,9 @@ function FanSettings({ config, patchConfig, sensorKeys }) {
                 }))
               }
             >
-              {(sensorKeys.length > 0 ? sensorKeys : ["edge", "hotspot", "junction", "mem"]).map((k) => (
+              {(sensorKeys.length > 0 ? sensorKeys : ["edge", "junction", "hotspot", "mem"]).map((k) => (
                 <option key={k} value={k}>
-                  {k}
+                  {SENSOR_LABELS[k] ?? k}
                 </option>
               ))}
             </select>
