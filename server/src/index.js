@@ -70,6 +70,10 @@ app.get("/api/devices/:id/clocks", async (req) =>
   lactd.request("device_clocks_info", { id: req.params.id }),
 );
 
+app.get("/api/devices/:id/power-states", async (req) =>
+  lactd.request("get_power_states", { id: req.params.id }),
+);
+
 app.put("/api/devices/:id/config", async (req) =>
   lactd.request("set_gpu_config", { id: req.params.id, config: req.body }),
 );

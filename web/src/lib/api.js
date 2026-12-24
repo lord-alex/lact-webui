@@ -17,6 +17,15 @@ export function defaultGpuConfig() {
     gpu_vf_curve: {},
     mem_vf_curve: {},
     power_profile_mode_index: null,
+    power_states: {},
+    uma_carveout: null,
+    power_mizer_mode: null,
+    gpu_clock_offsets: {},
+    mem_clock_offsets: {},
+    nvidia_gpu_vf_curve: {},
+    nvidia_clock_domains: {},
+    nvidia_thermal_options: {},
+    voltage_boost: null,
   };
 }
 

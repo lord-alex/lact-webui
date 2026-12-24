@@ -120,6 +120,18 @@ function GpuCard({ gpuId, name, vulkanInfo }) {
   const fan = stats?.stats?.fan;
   const fanPct = fan?.pwm_current != null && fan?.pwm_max ? Math.round((fan.pwm_current / fan.pwm_max) * 100) : null;
 
+  const throttleInfo = stats?.stats?.throttle_info;
+  const throttleReasons = throttleInfo ? Object.keys(throttleInfo).filter(Boolean) : [];
+  const throttleTooltip =
+    throttleReasons.length > 0
+      ? throttleReasons
+          .map((r) => {
+            const descriptions = (throttleInfo[r] ?? []).filter(Boolean);
+            return descriptions.length > 0 ? `${r}: ${descriptions.join(", ")}` : r;
+          })
+          .join("\n")
+      : null;
+
   const vulkanTooltip = vulkanInfo
     ? [
         `Vulkan ${vulkanInfo.deviceIndex} (GPU${vulkanInfo.deviceIndex})`,
@@ -171,6 +183,11 @@ function GpuCard({ gpuId, name, vulkanInfo }) {
         )}
         {connError && <span className="error-badge">{connError}</span>}
       </div>
+      {throttleReasons.length > 0 && (
+        <div className="throttle-banner" title={throttleTooltip}>
+          <b>Throttled:</b> {throttleReasons.join(" · ")}
+        </div>
+      )}
       <div className="tiles">
         <Tile label="Temp" value={fmt(primaryTemp(stats), "°C")} hint={tempKeys[0] ? (SENSORS_LABELS[tempKeys[0]] ?? tempKeys[0]) : null} />
         <Tile label="Fan" value={fmt(fan?.speed_current, " RPM")} hint={fanPct != null ? `${fanPct}% PWM` : null} />

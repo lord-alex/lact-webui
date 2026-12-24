@@ -74,9 +74,9 @@ Changes hot-reload; no bridge restart needed. For production use, run `npm run b
 
 ## UI
 
-- **Monitor page** — every GPU gets one card: live stat tiles (temperature, fan, GPU/VRAM clocks, VRAM usage, voltage, power, utilization) and four rolling time-series charts (temperatures, clocks & voltage, power, fan & utilization). Header chips show the Vulkan device index (`GPU0…`, matched by PCI address), VRAM size and live PCIe link generation (tooltip: link width/speed current vs max, driver, VBIOS)
-- **Fans button** — fan control modal: current fan state (RPM/PWM), enable/disable, static speed or interactive curve editor (drag/add/remove points), temperature sensor select (from the daemon's reported sensors — e.g. edge/junction/hotspot), update interval
-- **Power button** — power limit slider (bounded by hardware min/max); on AMD also performance level, power profile mode (read from sysfs) and core & VRAM voltage/frequency curve editing. On NVIDIA cards power limit works today; clock offsets/power states are on the TODO list
+- **Monitor page** — every GPU gets one card: live stat tiles (temperature, fan, GPU/VRAM clocks, VRAM usage, voltage, power, utilization) and four rolling time-series charts (temperatures, clocks & voltage, power, fan & utilization). Header chips show the Vulkan device index (`GPU0…`, matched by PCI address), VRAM size and live PCIe link generation (tooltip: link width/speed current vs max, driver, VBIOS). Active throttle reasons from `throttle_info` (NVIDIA) appear in a warning banner
+- **Fans button** — fan control modal: current fan state (RPM/PWM), enable/disable, static speed or interactive curve editor (drag/add/remove points), temperature sensor select (from the daemon's reported sensors — e.g. edge/junction/hotspot), update interval, curve tuning (spindown delay, change threshold, and `auto_threshold` on GPUs with `AutoFanThreshold`), plus NVIDIA thermal target temperature where the driver exposes it
+- **Power button** — power limit slider (bounded by hardware min/max); on AMD also performance level, power profile mode (read from sysfs), power states editor (per-state DPM enable/disable; toggling switches performance level to Manual), UMA carveout selector (AMD iGPUs, requires reboot) and core & VRAM voltage/frequency curve editing. On NVIDIA: PowerMizer mode selector, per-P-state GPU/VRAM clock offsets, voltage boost, clock domain offsets (XBAR/SYS, when NvAPI exposes them) and VF curve clock offsets (when available)
 
 All configuration changes go through LACT's safety flow: after applying, the settings must be **confirmed within 5 seconds** or the daemon reverts them automatically. The UI shows a confirm dialog with a countdown and Confirm / Revert buttons.
 
@@ -91,7 +91,8 @@ All configuration changes go through LACT's safety flow: after applying, the set
 | GET | `/api/devices/:id/config` | Current GPU config |
 | PUT | `/api/devices/:id/config` | Apply new config (pending until confirmed) |
 | POST | `/api/devices/:id/confirm` | Confirm or revert pending config (`{command: "confirm" \| "revert"}`) |
-| GET | `/api/devices/:id/clocks` | Clocks table (VF levels, ranges) |
+| GET | `/api/devices/:id/clocks` | Clocks table (VF levels, ranges, NVIDIA offsets) |
+| GET | `/api/devices/:id/power-states` | DPM power states and enabled flags (daemon `get_power_states`) |
 | GET | `/api/devices/:id/pp-modes` | Power profile modes (parsed from sysfs) |
 | GET | `/api/vulkan` | Vulkan physical devices (names, PCI location) via the `vulkan-enum` helper |
 | WS | `/api/devices/:id/stream` | Live `device_stats` frames (~1/s) |
@@ -105,17 +106,11 @@ All configuration changes go through LACT's safety flow: after applying, the set
 
 ## TODO
 
-- [ ] Throttling indicators (from `device_clocks_info` / `throttle_info`)
 - [ ] Charts: configurable time windows, CSV export
-- [ ] Power states editor (DPM level enable/disable, AMD; daemon config `power_states`)
-- [ ] AMD iGPU UMA carveout configuration (`uma_carveout`, requires reboot)
 - [ ] RDNA3+ firmware options (acoustic limit/target, zero RPM) — `pmfw_options`
 - [ ] VF curve editor for other table kinds (RDNA od tables, Intel)
-- [ ] NVIDIA clock offsets editor (GPU/memory offsets and voltage boost from the `nvidia` clocks table)
-- [ ] NVIDIA clock domain offsets (XBAR/SYS/MSVDD clocks & voltages) — `nvidia_clock_domains`
-- [ ] NVIDIA VF curve editor (`nvidia_gpu_vf_curve`)
-- [ ] NVIDIA PowerMizer mode selector (`active_power_mizer_mode` / `supported_power_mizer_modes`)
-- [ ] NVIDIA fan extras (`auto_threshold` for AutoFanThreshold GPUs, spindown delay, change threshold) and throttle info display
+- [ ] Locked core/VRAM clock ranges for NVIDIA (`min_core_clock`/`max_core_clock` pair)
+- [ ] AMD power profile mode heuristics editing (`custom_power_profile_mode_hueristics`)
 - [ ] Settings profiles management (list, create, rename, activation rules)
 - [ ] Detach / reattach GPUs
 - [ ] Authentication for the bridge (basic auth or login page)

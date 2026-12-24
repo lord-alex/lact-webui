@@ -13,12 +13,12 @@ Browser (React + uPlot) --HTTP+WS--> server/ (Fastify) --NDJSON unix socket--> l
 
 - `server/` — Node ESM bridge (Fastify 5, `@fastify/static`, `@fastify/websocket`)
   - `src/lactd.js` — `LactdClient` (queued request/response over the socket) and `StatsPoller` (1 Hz per-GPU polling, fans out to WS subscribers)
-  - `src/index.js` — REST routes, WS stream, sysfs `pp-modes` parser, `/api/vulkan`, static serving of `web/dist` + SPA fallback
+  - `src/index.js` — REST routes (incl. `/power-states` → daemon `get_power_states`), WS stream, sysfs `pp-modes` parser, `/api/vulkan`, static serving of `web/dist` + SPA fallback
   - `vulkan-enum.c` — tiny headless Vulkan enumerator (compiled to `vulkan-enum`, gitignored; `~/run-server.sh` builds it if missing). Needed because `vulkaninfo` requires a display/surface and this box is SSH-only.
 - `web/` — Vite + React 18 + uPlot frontend
-  - `src/App.jsx` — one card per GPU: header chips (Vulkan GPU index, VRAM size, live PCIe gen), 8 tiles, 4 rolling charts
-  - `src/components/FanControl.jsx` — fan modal (+ exported shared `ConfirmBox`)
-  - `src/components/PowerClocks.jsx` — power limit, performance level (AMD), power profile mode (AMD, sysfs), VF curve tables (AMD GCN; NVIDIA shows a TODO note)
+  - `src/App.jsx` — one card per GPU: header chips (Vulkan GPU index, VRAM size, live PCIe gen), throttle warning banner (`stats.throttle_info`), 8 tiles, 4 rolling charts
+  - `src/components/FanControl.jsx` — fan modal (+ exported shared `ConfirmBox`): current fan state, curve editor, spindown/change threshold, NVIDIA `auto_threshold` (with `AutoFanThreshold` flag), NVIDIA thermal target temperature when `stats.nvidia_thermal_info` exists
+  - `src/components/PowerClocks.jsx` — power limit; AMD: performance level, power profile mode (sysfs), power states editor (`power_states` requires `performance_level: "manual"`), UMA carveout (iGPU), GCN VF curves; NVIDIA: PowerMizer mode, clock offsets/voltage boost, clock domain offsets, VF curve (all conditional on data present in the `nvidia` clocks table)
   - `src/components/TimeChart.jsx` — stable uPlot wrapper (ring buffer)
   - `src/lib/api.js` — `apiGet/apiPut/apiPost`, `streamStats`, `defaultGpuConfig`, VF base-table cache helpers
 
@@ -51,7 +51,20 @@ Browser (React + uPlot) --HTTP+WS--> server/ (Fastify) --NDJSON unix socket--> l
 - `get_gpu_config` returns `null` for GPUs that were never configured. Both modals fall back to
   `defaultGpuConfig()`. Revert paths must do the same (raw `null` hung the modal on "Loading configuration…").
 - `device_clocks_info` for AMD GCN is `{table:{type:"amd", value:{kind:"gcn", data:{sclk_levels, mclk_levels, od_range}}}}`.
-  For NVIDIA it is `{table:{type:"nvidia", value:{gpu_offsets, mem_offsets, gpu_clock_range, vram_clock_range, voltage_boost}}}`.
+  For NVIDIA it is `{table:{type:"nvidia", value:{gpu_offsets, mem_offsets, gpu_clock_range, vram_clock_range, voltage_boost, clock_domains?, gpu_vf_curve?}}}`.
+  `clock_domains` and `gpu_vf_curve` are optional; the CMP 50HX rig has no NvAPI/clock domains and an empty VF curve, so those sections stay hidden there.
+- `get_power_states` → `{core:[{enabled,value,id:{Index:n}|"Sleep"}], vram:[...]}`; active state in `stats.active_power_states`.
+  Config `power_states` keys are snake_case kinds (`core_clock`, `memory_clock`), values = enabled indices. On AMD the
+  daemon rejects `power_states` unless `performance_level == "manual"`; the UI sets Manual when toggling states and
+  clears `power_states` when leaving Manual.
+- UMA carveout is only in `device_info.drm_info.amd_uma_carveout` (`{options:[{name?,size_bytes}], current}`) on AMD iGPUs;
+  config field `uma_carveout` is an option index (reboot required).
+- NVIDIA config extras: `power_mizer_mode` (`Auto`/`Adaptive`/`PreferMaximumPerformance`/`PreferConsistentPerformance`),
+  `gpu_clock_offsets`/`mem_clock_offsets` (pstate→offset maps), `voltage_boost` (percent), `nvidia_clock_domains`
+  (flat `{xbar_clock_offset, sys_clock_offset, xbar_voltage_offset, sys_voltage_offset}`), `nvidia_gpu_vf_curve`
+  (index→`{clockspeed_offset}`; daemon rejects mismatched `voltage`, so the UI omits it), `nvidia_thermal_options.target_temperature`.
+- Fan extras in `FanControlSettings`: `spindown_delay_ms`, `change_threshold`, `auto_threshold` (NVIDIA + `AutoFanThreshold` flag).
+  `stats.throttle_info` is a map of throttle reason → descriptions (NVIDIA; empty `{}` when idle/unsupported).
 - **The AMD clocks table reflects currently applied VF overrides** (applying `gpu_vf_curve {"7":...}` changes
   `sclk_levels[7]`). The true hardware defaults are only visible while the GPU has no overrides, so
   `api.js` caches the base table in `localStorage` (`lact.vfBase.<gpuId>`) and only syncs it from daemon-fetched
@@ -67,8 +80,9 @@ Browser (React + uPlot) --HTTP+WS--> server/ (Fastify) --NDJSON unix socket--> l
   `/sys/bus/pci/devices/<pciAddr>/pp_power_profile_mode` (active line marked with ` *`). Missing file → empty list.
 - GPU id format: `VENDOR:DEVICE-SUBSYSVENDOR:SUBSYSDEVICE-0000:BB:DD.F`; PCI address is the part after the last `-`.
   The Vulkan chip on cards is matched by PCI bus/device/function (the `pciDomain` in `/api/vulkan` is always 0 here).
-- Daemon 0.10.2 `request` additions (not used yet): `RenameProfile`; config fields `uma_carveout` (AMD iGPU only),
-  `power_states`, `nvidia_clock_domains`, `nvidia_gpu_vf_curve`.
+- Daemon 0.10.2 `request` additions: `get_power_states`/`set_enabled_power_states` (the UI edits `power_states` through
+  `set_gpu_config` instead), `RenameProfile` (not used yet). Config fields not used yet: `custom_power_profile_mode_hueristics`,
+  `pmfw_options` (RDNA3+), AMD locked clock fields.
 
 ## Hardware in the test rig
 

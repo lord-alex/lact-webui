@@ -511,6 +511,56 @@ body {
   margin-top: 8px;
 }
 
+/* Power states editor */
+.ps-kind {
+  margin-bottom: 10px;
+}
+
+.ps-kind-title {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+
+.ps-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.ps-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ps-item.active {
+  color: var(--accent);
+}
+
+.ps-active-badge {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #10201e;
+  background: var(--accent);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+/* Throttle warning */
+.throttle-banner {
+  color: #fbd38d;
+  background: rgba(221, 107, 32, 0.12);
+  border: 1px solid rgba(221, 107, 32, 0.4);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  margin: 0 2px 10px;
+}
+
 @media (max-width: 1400px) {
   .tiles {
     grid-template-columns: repeat(4, 1fr);

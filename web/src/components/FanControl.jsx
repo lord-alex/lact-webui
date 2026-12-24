@@ -15,8 +15,10 @@ const SENSOR_LABELS = {
 
 export function FanControlModal({ gpuId, gpuName, onClose }) {
   const [config, setConfig] = useState(null);
+  const [info, setInfo] = useState(null);
   const [sensorKeys, setSensorKeys] = useState([]);
   const [fanStats, setFanStats] = useState(null);
+  const [nvidiaThermalInfo, setNvidiaThermalInfo] = useState(null);
   const [error, setError] = useState(null);
   const [applying, setApplying] = useState(false);
   const [pending, setPending] = useState(false);
@@ -28,11 +30,15 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
     apiGet(`/api/devices/${encodeURIComponent(gpuId)}/config`)
       .then((cfg) => alive && setConfig(cfg ?? defaultGpuConfig()))
       .catch((e) => alive && setError(e.message));
+    apiGet(`/api/devices/${encodeURIComponent(gpuId)}/info`)
+      .then((i) => alive && setInfo(i))
+      .catch(() => {});
     // Sensor keys and current fan state come from sniffing one live stats frame.
     fetchFanSnapshot(gpuId).then((snap) => {
       if (!alive || !snap) return;
       setSensorKeys(snap.tempKeys);
       setFanStats(snap.fan);
+      setNvidiaThermalInfo(snap.nvidiaThermalInfo);
     });
     return () => {
       alive = false;
@@ -54,7 +60,11 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
           if (msg.stats?.temps) {
             clearTimeout(timer);
             ws.close();
-            resolve({ tempKeys: Object.keys(msg.stats.temps), fan: msg.stats.fan ?? null });
+            resolve({
+              tempKeys: Object.keys(msg.stats.temps),
+              fan: msg.stats.fan ?? null,
+              nvidiaThermalInfo: msg.stats.nvidia_thermal_info ?? null,
+            });
           }
         } catch {
           /* ignore */
@@ -148,7 +158,13 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
           <ConfirmBox countdown={countdown} onConfirm={() => handleConfirm("confirm")} onRevert={() => handleConfirm("revert")} />
         ) : config ? (
           <>
-            <FanSettings config={config} patchConfig={patchConfig} sensorKeys={sensorKeys} />
+            <FanSettings
+              config={config}
+              patchConfig={patchConfig}
+              sensorKeys={sensorKeys}
+              flags={info?.flags ?? null}
+              nvidiaThermalInfo={nvidiaThermalInfo}
+            />
             <div className="modal-footer">
               <button className="btn secondary" onClick={onClose} type="button">
                 Cancel
@@ -166,18 +182,29 @@ export function FanControlModal({ gpuId, gpuName, onClose }) {
   );
 }
 
-function FanSettings({ config, patchConfig, sensorKeys }) {
+function FanSettings({ config, patchConfig, sensorKeys, flags, nvidiaThermalInfo }) {
   const enabled = config.fan_control_enabled;
   const settings = config.fan_control_settings ?? {};
   const mode = settings.mode ?? "static";
   const curve = settings.curve ?? {};
+  const configurable = !Array.isArray(flags) || flags.includes("ConfigurableFanControl");
+  const supportsAutoThreshold = Array.isArray(flags) && flags.includes("AutoFanThreshold");
+  const targetTemp = nvidiaThermalInfo?.target_temp;
+  const targetRange = targetTemp?.allowed_range;
+  const targetValue = config.nvidia_thermal_options?.target_temperature ?? targetTemp?.current;
+
+  const patchSettings = (patch) =>
+    patchConfig(() => ({ fan_control_settings: { ...settings, ...patch } }));
 
   return (
     <div className="fan-settings">
+      {!configurable && <div className="muted">Fan control is not configurable on this GPU.</div>}
+
       <label className="switch-row">
         <input
           type="checkbox"
           checked={enabled}
+          disabled={!configurable}
           onChange={(e) =>
             patchConfig(() => ({
               fan_control_enabled: e.target.checked,
@@ -196,11 +223,7 @@ function FanSettings({ config, patchConfig, sensorKeys }) {
             <span className="form-label">Mode</span>
             <select
               value={mode === "default" ? "static" : mode}
-              onChange={(e) =>
-                patchConfig(() => ({
-                  fan_control_settings: { ...settings, mode: e.target.value },
-                }))
-              }
+              onChange={(e) => patchSettings({ mode: e.target.value })}
             >
               <option value="static">Static</option>
               <option value="curve">Curve</option>
@@ -211,11 +234,7 @@ function FanSettings({ config, patchConfig, sensorKeys }) {
             <span className="form-label">Temperature sensor</span>
             <select
               value={settings.temperature_key ?? "edge"}
-              onChange={(e) =>
-                patchConfig(() => ({
-                  fan_control_settings: { ...settings, temperature_key: e.target.value },
-                }))
-              }
+              onChange={(e) => patchSettings({ temperature_key: e.target.value })}
             >
               {(sensorKeys.length > 0 ? sensorKeys : ["edge", "junction", "hotspot", "mem"]).map((k) => (
                 <option key={k} value={k}>
@@ -233,11 +252,7 @@ function FanSettings({ config, patchConfig, sensorKeys }) {
               max={5000}
               step={100}
               value={settings.interval_ms ?? 500}
-              onChange={(e) =>
-                patchConfig(() => ({
-                  fan_control_settings: { ...settings, interval_ms: Number(e.target.value) },
-                }))
-              }
+              onChange={(e) => patchSettings({ interval_ms: Number(e.target.value) })}
             />
           </div>
 
@@ -251,19 +266,104 @@ function FanSettings({ config, patchConfig, sensorKeys }) {
                   max={100}
                   step={1}
                   value={Math.round((settings.static_speed ?? 0.5) * 100)}
-                  onChange={(e) =>
-                    patchConfig(() => ({
-                      fan_control_settings: { ...settings, static_speed: Number(e.target.value) / 100 },
-                    }))
-                  }
+                  onChange={(e) => patchSettings({ static_speed: Number(e.target.value) / 100 })}
                 />
                 <span className="slider-value">{Math.round((settings.static_speed ?? 0.5) * 100)}%</span>
               </div>
             </div>
           )}
 
-          {mode === "curve" && <CurveEditor curve={curve} onChange={(c) => patchConfig(() => ({ fan_control_settings: { ...settings, curve: c } }))} />}
+          {mode === "curve" && (
+            <>
+              <CurveEditor curve={curve} onChange={(c) => patchSettings({ curve: c })} />
+
+              <div className="form-row">
+                <span className="form-label">Spindown delay (ms)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={100}
+                  placeholder="0 (none)"
+                  value={settings.spindown_delay_ms ?? ""}
+                  onChange={(e) =>
+                    patchSettings({
+                      spindown_delay_ms: e.target.value === "" ? null : Number(e.target.value),
+                    })
+                  }
+                />
+                <span className="muted">Minimum wait before lowering fan speed</span>
+              </div>
+
+              <div className="form-row">
+                <span className="form-label">Change threshold (°C)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  step={1}
+                  placeholder="0 (none)"
+                  value={settings.change_threshold ?? ""}
+                  onChange={(e) =>
+                    patchSettings({
+                      change_threshold: e.target.value === "" ? null : Number(e.target.value),
+                    })
+                  }
+                />
+                <span className="muted">Ignore temperature changes smaller than this</span>
+              </div>
+
+              {supportsAutoThreshold && (
+                <div className="form-row">
+                  <span className="form-label">Auto threshold (°C)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    placeholder="off"
+                    value={settings.auto_threshold ?? ""}
+                    onChange={(e) =>
+                      patchSettings({
+                        auto_threshold: e.target.value === "" ? null : Number(e.target.value),
+                      })
+                    }
+                  />
+                  <span className="muted">Below this temperature, use the automatic fan policy</span>
+                </div>
+              )}
+            </>
+          )}
         </>
+      )}
+
+      {targetRange && (
+        <div className="form-row" style={{ marginTop: 4 }}>
+          <span className="form-label">Target temperature (°C)</span>
+          <div className="slider-row">
+            <input
+              type="range"
+              min={targetRange[0]}
+              max={targetRange[1]}
+              step={1}
+              value={targetValue ?? targetRange[0]}
+              onChange={(e) =>
+                patchConfig(() => ({
+                  nvidia_thermal_options: {
+                    ...(config.nvidia_thermal_options ?? {}),
+                    target_temperature: Number(e.target.value),
+                  },
+                }))
+              }
+            />
+            <span className="slider-value">{targetValue ?? "—"}</span>
+          </div>
+        </div>
+      )}
+      {targetTemp?.allowed_range && nvidiaThermalInfo?.target_temp_default != null && (
+        <div className="muted">
+          NVIDIA thermal target: range {targetRange[0]}–{targetRange[1]} °C · default{" "}
+          {nvidiaThermalInfo.target_temp_default} °C
+        </div>
       )}
     </div>
   );
